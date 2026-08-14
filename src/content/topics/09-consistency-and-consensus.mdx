@@ -1,0 +1,59 @@
+---
+title: "Consistency & Consensus"
+part: "distributed-data"
+order: 5
+summary: "The strongest guarantees distributed systems can offer — and the algorithms (quorums, consensus protocols) that make them possible despite unreliable networks."
+tags: ["consistency", "consensus", "quorums", "raft", "cap-theorem"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import QuorumDiagram from "../../components/diagrams/QuorumDiagram.tsx";
+
+Given everything unreliable about networks, clocks, and process pauses, how does a distributed system ever offer a strong guarantee about the data it holds? Two ideas do almost all of the work: **quorums** for read/write consistency, and **consensus algorithms** for getting a cluster to agree on one value even when nodes fail.
+
+## Quorums
+
+In a leaderless (Dynamo-style) system with **N** replicas, a client can require a write to succeed on **W** replicas and a read to succeed on **R** replicas before considering the operation complete. The guarantee comes from simple arithmetic:
+
+<Callout variant="definition" title="The quorum condition">
+If **W + R &gt; N**, every possible read set and every possible write set are guaranteed to overlap on at least one replica — so any read is guaranteed to see the most recent write. If **W + R ≤ N**, there's no such guarantee, and reads can miss the latest write entirely.
+</Callout>
+
+<FigurePanel number={9} caption="Quorum overlap: strong vs. weak configuration">
+  <QuorumDiagram client:visible />
+</FigurePanel>
+
+Quorums let you tune the read/write latency tradeoff explicitly: a common configuration is N=3, W=2, R=2 — tolerates one replica being down for either reads or writes, while still guaranteeing overlap.
+
+<Callout variant="warning" title="Quorums are not a free lunch">
+Overlap guarantees you'll see *a* replica with the latest write among the ones you read — it doesn't tell you which one, and concurrent writes can still produce conflicting versions that the client (or the database, via version vectors / last-write-wins) has to resolve. Quorums buy you a consistency guarantee, not automatic conflict resolution.
+</Callout>
+
+## Linearizability
+
+The strongest single-object consistency guarantee: once a write completes, every subsequent read (from any client, on any replica) must return that value or a later one — the system behaves as if there's only a single, up-to-date copy of the data, even though it might be replicated across many machines. It's expensive (in the presence of network partitions, you cannot have it and stay fully available — this is the real content behind the informally stated "CAP theorem"), but it's what you actually want for things like a lock service or a uniqueness constraint (usernames, account IDs).
+
+<Callout variant="warning" title="The CAP theorem is more of a slogan than a design guide">
+CAP is usually summarized as "pick two of Consistency, Availability, Partition tolerance" — but partitions *will* happen, so it's really "when a partition occurs, pick consistency or availability for that operation." Treat it as a reminder that the tradeoff exists, not as a checklist for choosing a database.
+</Callout>
+
+## Consensus
+
+Getting a cluster of nodes to agree on one value — who the leader is, whether a transaction committed, what the next entry in a replicated log is — despite node failures and message loss, is the **consensus problem**. It's provably impossible to solve deterministically in a fully asynchronous network with even one faulty node (the FLP impossibility result) — which is why real algorithms make practical assumptions (like using timeouts to detect failure) rather than trying to solve the pure theoretical problem.
+
+**Raft** and **Paxos** are the two consensus algorithms used in essentially every production system that needs this guarantee. Both work by having nodes vote: a value (or a leader) is only considered decided once a **majority** of nodes have agreed — which is exactly why consensus clusters are deployed with an odd number of nodes (3 or 5), so a majority is always well-defined even after some nodes fail.
+
+```
+# Simplified Raft leader election
+1. A node's election timeout fires (no heartbeat from a leader recently).
+2. It becomes a candidate, increments its term, votes for itself,
+   and requests votes from all other nodes.
+3. If it receives votes from a majority of nodes, it becomes leader
+   for that term and starts sending heartbeats.
+4. Any node that sees a higher term steps down immediately.
+```
+
+<Callout variant="example">
+ZooKeeper (Zab) and etcd (Raft) are consensus systems that other software builds on rather than reimplementing themselves — Kubernetes stores all cluster state in etcd, and Kafka historically used ZooKeeper to elect a controller broker. If you find yourself needing "the cluster to agree on one value," reach for one of these rather than hand-rolling a consensus protocol.
+</Callout>

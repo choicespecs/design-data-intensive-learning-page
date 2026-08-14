@@ -1,0 +1,45 @@
+---
+title: "The Future of Data Systems"
+part: "derived-data"
+order: 3
+summary: "How the ideas from every earlier topic combine into a broader philosophy: derived data, unbundled databases, and correctness at scale."
+tags: ["architecture", "derived-data", "correctness"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import UnbundlingDiagram from "../../components/diagrams/UnbundlingDiagram.tsx";
+
+Kleppmann closes the book by zooming back out from individual mechanisms (replication, partitioning, consensus, batch, streaming) to a unifying way of thinking about how they all fit together in a real system.
+
+## Derived data is not the same as the system of record
+
+<Callout variant="definition" title="System of record vs. derived data">
+The **system of record** holds the authoritative, primary version of data — when there's a conflict, it wins. **Derived data** (a search index, a cache, a materialized view, an analytics table) is the result of transforming the system of record and can, in principle, always be recomputed from it. Treating a cache or search index as if it were a second source of truth — writing to it directly instead of deriving it — is a common source of subtle, hard-to-debug inconsistency.
+</Callout>
+
+This reframes almost every topic in this guide as one thing: batch and stream processing are both just mechanisms for keeping derived data in sync with a system of record, at different latency/complexity tradeoffs.
+
+## Unbundling the database
+
+A traditional database bundles many jobs into one process: storage, indexing, query execution, replication, caching. The modern trend Kleppmann highlights is **unbundling**: using a log (Kafka) as the durable backbone, and letting specialized systems — a search index, a graph database, an analytics warehouse — each subscribe to that log and maintain their own derived view, optimized for their own access pattern. This is the same idea as Change Data Capture from the Stream Processing topic, generalized into an architectural philosophy rather than a point integration.
+
+<FigurePanel number={12} caption="Unbundling: one log, many derived views">
+  <UnbundlingDiagram client:visible />
+</FigurePanel>
+
+<Callout variant="example">
+This is precisely the architecture behind most modern "real-time analytics" stacks: application writes go to a primary OLTP database, CDC streams changes into Kafka, and separate consumers maintain a search index (Elasticsearch), a columnar analytics store (ClickHouse, BigQuery), and application caches — each optimized for its own query shape, all provably reconstructable from the same log.
+</Callout>
+
+## Correctness without relying on strong guarantees everywhere
+
+Rather than forcing every component to be linearizable (expensive, and sometimes impossible during a network partition), the practical approach is to make operations **idempotent** wherever possible — safe to retry, safe to reprocess — and to rely on end-to-end application-level checks (like a uniqueness constraint enforced once, at the true point of conflict) rather than assuming every intermediate hop is perfectly consistent.
+
+<Callout variant="warning" title="Don't push strong consistency further than the invariant actually requires">
+Not every field needs linearizability — only the specific invariant that actually matters (e.g. "this username is unique," "this seat isn't double-booked") does. Correctly identifying *which* narrow guarantee you truly need, and enforcing exactly that at exactly one point, is usually cheaper and more robust than reaching for the strongest available consistency model everywhere by default.
+</Callout>
+
+## The throughline
+
+Every topic in this guide is really one long answer to the same question: given that networks drop messages, clocks drift, processes pause unpredictably, and machines fail — how do you still build a system that behaves correctly? Replication and partitioning scale it, transactions and consensus make it correct under concurrency, and batch/stream processing (and the derived-data philosophy this topic closes with) let you build new capabilities on top without ever risking the integrity of the system of record underneath.

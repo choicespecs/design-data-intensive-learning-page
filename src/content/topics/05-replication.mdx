@@ -1,0 +1,51 @@
+---
+title: "Replication"
+part: "distributed-data"
+order: 1
+summary: "Keeping copies of the same data on multiple machines — and living with the consequences when they briefly disagree."
+tags: ["replication", "leader-follower", "lag"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import ReplicationDiagram from "../../components/diagrams/ReplicationDiagram.tsx";
+
+Replication means keeping a copy of the same data on multiple machines connected via a network. You do it for three reasons: to keep data geographically close to users (lower latency), to keep the system running even if some machines fail (availability), and to scale out read throughput (more machines can serve more reads).
+
+The dominant approach is **leader-based replication**: writes go to one designated leader, which propagates them to followers.
+
+<FigurePanel number={5} caption="Leader-based replication: sync vs. async">
+  <ReplicationDiagram client:visible />
+</FigurePanel>
+
+## The central tradeoff: synchronous vs. asynchronous
+
+**Synchronous replication** guarantees a follower has an up-to-date copy before the client's write is acknowledged — strong durability, at the cost of write latency (and total unavailability if that follower is unreachable). **Asynchronous replication** never blocks on followers — writes are fast, but the leader can acknowledge a write that a crash then loses forever, and followers can serve **stale reads** while catching up.
+
+<Callout variant="definition" title="Replication lag">
+The delay between a write landing on the leader and that write becoming visible on a follower. It's usually milliseconds, but under load it can grow to seconds or more — and it's the direct cause of most of the surprising read-your-own-writes bugs users report ("I just posted this, why can't I see it?").
+</Callout>
+
+Most real systems use **semi-synchronous** replication in practice: one follower is synchronous (guaranteeing at least one up-to-date copy survives a leader crash) and the rest are asynchronous (so a slow follower doesn't stall every write).
+
+## Beyond single-leader
+
+- **Multi-leader replication** lets writes happen on more than one node (e.g. one leader per data center), which removes the single point of write contention but introduces **write conflicts** that have to be resolved when two leaders accept conflicting writes to the same record.
+- **Leaderless replication** (Dynamo-style — Cassandra, Riak) has clients write directly to multiple replicas and read from multiple replicas, using quorums to reason about consistency instead of a single leader. Covered in depth under Consistency & Consensus.
+
+```python
+# A common mitigation for stale reads on a lagging follower:
+# force reads that immediately follow a write back to the leader.
+def read_after_write(user_id, key):
+    if just_wrote(user_id, key):
+        return read_from_leader(key)
+    return read_from_any_replica(key)
+```
+
+<Callout variant="example">
+GitHub famously hit a subtle multi-leader-style replication bug (2012) where a failover under replication lag caused a user's session to be briefly associated with someone else's account — a direct consequence of reading from a follower that hadn't caught up yet after a leader change.
+</Callout>
+
+<Callout variant="warning" title="Replication is not a backup strategy">
+If a bad write (or a bug, or a bad `DELETE`) propagates to a synchronous follower before anyone notices, replication has just faithfully copied the mistake everywhere. Replication protects against machine failure, not against application or human error — that's what backups and point-in-time recovery are for.
+</Callout>

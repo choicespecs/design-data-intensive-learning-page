@@ -1,0 +1,124 @@
+---
+import { getCollection } from "astro:content";
+import BaseLayout from "../layouts/BaseLayout.astro";
+import { PARTS } from "../lib/parts";
+
+const allTopics = await getCollection("topics");
+
+const grouped = PARTS.map((part) => ({
+  ...part,
+  topics: allTopics
+    .filter((t) => t.data.part === part.id)
+    .sort((a, b) => a.data.order - b.data.order),
+}));
+---
+
+<BaseLayout
+  title="Data-Intensive Notes — A field guide to Designing Data-Intensive Applications"
+  description="A curated, diagram-driven walkthrough of the biggest ideas in Designing Data-Intensive Applications."
+>
+  <div class="landing">
+    <p class="landing__eyebrow">A field guide to</p>
+    <h1>Designing Data-Intensive Applications</h1>
+    <p class="landing__intro">
+      Twelve curated topics covering the ideas that matter most — replication, partitioning,
+      consensus, and the storage and processing models underneath them — each with a diagram,
+      a real-world example, and a code snippet. Not a substitute for depth, but a fast, memorable
+      route to the big picture.
+    </p>
+
+    {
+      grouped.map((part) => (
+        <section class="landing__part">
+          <h2>
+            Part {part.numeral} — {part.title}
+          </h2>
+          <div class="landing__grid">
+            {part.topics.map((topic) => (
+              <a class="topic-card" href={`/topics/${topic.id}/`}>
+                <h3>{topic.data.title}</h3>
+                <p>{topic.data.summary}</p>
+              </a>
+            ))}
+          </div>
+        </section>
+      ))
+    }
+  </div>
+</BaseLayout>
+
+<style>
+  .landing {
+    max-width: 960px;
+  }
+
+  .landing__eyebrow {
+    font-family: var(--font-sans);
+    font-size: var(--text-sm);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--color-accent);
+    margin: 0 0 var(--space-2);
+  }
+
+  .landing h1 {
+    margin-bottom: var(--space-4);
+  }
+
+  .landing__intro {
+    font-family: var(--font-serif);
+    font-size: var(--text-lg);
+    color: var(--color-text-muted);
+    max-width: var(--max-width-prose);
+    margin-bottom: var(--space-12);
+  }
+
+  .landing__part {
+    margin-bottom: var(--space-12);
+  }
+
+  .landing__part h2 {
+    margin-bottom: var(--space-6);
+  }
+
+  .landing__grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: var(--space-4);
+  }
+
+  .topic-card {
+    display: block;
+    padding: var(--space-4);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-md);
+    background: var(--color-surface);
+    text-decoration: none;
+    color: inherit;
+    transition:
+      border-color var(--transition-fast),
+      box-shadow var(--transition-fast),
+      transform var(--transition-fast);
+  }
+
+  .topic-card:hover {
+    border-color: var(--color-accent);
+    box-shadow: var(--shadow-md);
+    transform: translateY(-2px);
+    text-decoration: none;
+  }
+
+  .topic-card h3 {
+    font-size: var(--text-base);
+    margin: 0 0 var(--space-2);
+    color: var(--color-text);
+  }
+
+  .topic-card p {
+    font-family: var(--font-serif);
+    font-size: var(--text-sm);
+    color: var(--color-text-muted);
+    margin: 0;
+  }
+</style>

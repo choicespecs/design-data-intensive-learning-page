@@ -1,0 +1,49 @@
+---
+title: "Stream Processing"
+part: "derived-data"
+order: 2
+summary: "Processing an unbounded sequence of events as they happen, instead of waiting for a batch job to run on yesterday's data."
+tags: ["streaming", "kafka", "cdc", "event-sourcing"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import BatchStreamDiagram from "../../components/diagrams/BatchStreamDiagram.tsx";
+
+A stream is an unbounded, continuously arriving sequence of events — there's no "last record," only "the most recent one so far." Stream processing applies the same map/filter/aggregate ideas as batch processing, but incrementally, as each event arrives, instead of waiting for a scheduled run over a complete dataset.
+
+<FigurePanel number={11} caption="Batch vs. stream dataflow">
+  <BatchStreamDiagram client:visible />
+</FigurePanel>
+
+## Message brokers: the backbone of streaming
+
+A **log-based message broker** (Kafka is the dominant example) is the key infrastructure piece: producers append events to a durable, ordered, append-only log, and any number of consumers can read from it independently, each tracking their own position (offset). Because the log is durable, a consumer can go offline and resume exactly where it left off — this is what makes reliable stream processing possible at all.
+
+```
+# Kafka's core abstraction: a partitioned, ordered, durable log
+topic "orders" partition 0: [order_1, order_2, order_3, order_4, ...]
+                                                          ^
+                                            consumer offset (resumable)
+```
+
+## Change Data Capture (CDC)
+
+Instead of writing application code that updates a database *and* publishes an event (which can fail halfway, leaving them inconsistent), CDC reads a database's own internal replication log — the same one used for replication — and turns every row-level change into a stream of events automatically. This makes the database the single source of truth, and every downstream system (a cache, a search index, a data warehouse) just consumes the resulting stream.
+
+<Callout variant="definition" title="Event sourcing">
+A related but distinct idea: instead of storing only current state, store the full sequence of state-changing events as the system of record, and derive current state (and any other view you need) by replaying those events. This makes "what happened and why" a first-class, permanently queryable fact — at the cost of needing to think carefully about how to evolve event schemas over time (see Encoding & Schema Evolution).
+</Callout>
+
+<Callout variant="example">
+Debezium is a widely used open-source CDC tool that tails MySQL's binlog or Postgres's write-ahead log and publishes each row change to Kafka — commonly used to keep an Elasticsearch index or a read-optimized cache in sync with a primary database without the application ever writing to both directly.
+</Callout>
+
+## The hard problems unique to streams
+
+- **Out-of-order and late-arriving events** — network delays mean events don't always arrive in the order they occurred; a stream processor computing "orders per minute" has to decide how long to wait for stragglers before finalizing a window's result.
+- **Exactly-once semantics** — a consumer that crashes after processing an event but before committing its offset will reprocess that event on restart. Achieving effectively-once results (not double-counting) requires either idempotent operations or transactional offset commits tied to the output write.
+
+<Callout variant="warning" title="Streaming doesn't replace batch — it complements it">
+Most production architectures run both: a streaming path for low-latency approximate results, and a periodic batch recomputation over the full historical log for a guaranteed-correct version — sometimes called the Lambda architecture. The batch path exists specifically because streaming systems, under real-world failure and reordering conditions, are harder to make provably correct than a from-scratch batch recomputation.
+</Callout>

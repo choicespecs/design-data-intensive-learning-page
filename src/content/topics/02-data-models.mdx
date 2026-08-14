@@ -1,0 +1,64 @@
+---
+title: "Data Models: Relational vs. Document vs. Graph"
+part: "foundations"
+order: 2
+summary: "Every data model makes some queries easy and others awkward — the choice shapes how you're allowed to think about your data."
+tags: ["data-models", "sql", "nosql", "graph"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import DataModelDiagram from "../../components/diagrams/DataModelDiagram.tsx";
+
+Every data model comes with built-in assumptions about how data relates to other data. Picking one is really picking which questions will be easy to ask later, and which ones you'll fight the database to answer.
+
+The same order, modeled three ways:
+
+<FigurePanel number={2} caption="The same order: relational, document, and graph">
+  <DataModelDiagram client:visible />
+</FigurePanel>
+
+## Relational
+
+Data lives in tables of rows with a fixed schema. Relationships between records are expressed with foreign keys, and joined together at query time. Relational databases excel when your data is regularly structured and you need flexible, ad-hoc queries across relationships you didn't anticipate when you designed the schema.
+
+The cost is the **object-relational impedance mismatch**: your application's in-memory objects are nested and graph-like, but SQL tables are flat. An "order" with a list of "line items" doesn't map cleanly onto rows without joins or a separate table.
+
+## Document
+
+Document databases (MongoDB, Couchbase) store self-contained JSON-like documents. If your data naturally has a tree structure — one order containing its line items, one blog post containing its comments — a document maps onto that structure directly, with no joins needed to fetch the whole thing.
+
+The tradeoff shows up for **many-to-many relationships**: documents are great for one-to-many trees, but if two documents need to reference each other (a user references many groups, a group references many users), you're back to doing application-side joins.
+
+<Callout variant="definition" title="Schema-on-read vs. schema-on-write">
+Relational databases are schema-on-write: the schema is enforced when data is written, and every row must conform. Document databases are schema-on-read: the structure is implicit, and only interpreted when the data is read. Schema-on-read is like dynamic typing — more flexible, but the application must handle documents that don't look like you expect (e.g. after a field was renamed and old documents were never migrated).
+</Callout>
+
+```json
+{
+  "_id": "order_8891",
+  "customer": { "name": "Priya Shah", "email": "priya@example.com" },
+  "lineItems": [
+    { "sku": "TSHIRT-M", "qty": 2, "price": 19.99 },
+    { "sku": "MUG-01", "qty": 1, "price": 9.99 }
+  ]
+}
+```
+
+## Graph
+
+When many-to-many relationships are the *point* of the data — social networks, recommendation engines, fraud-detection link analysis — graph databases (Neo4j and similar) make traversing arbitrary-depth relationships a first-class, efficient operation instead of an exploding chain of joins.
+
+```cypher
+MATCH (me:Person {name: "Alex"})-[:FOLLOWS]->(:Person)-[:FOLLOWS]->(fof:Person)
+WHERE NOT (me)-[:FOLLOWS]->(fof)
+RETURN DISTINCT fof.name
+```
+
+<Callout variant="example">
+LinkedIn's "People You May Know" and Facebook's friend suggestions are graph-traversal problems at heart: find nodes 2–3 hops away that aren't already directly connected. Modeled relationally, that query means a self-join per hop and gets unwieldy fast; modeled as a graph, it's a natural traversal.
+</Callout>
+
+<Callout variant="warning" title="The model doesn't have to be exclusive">
+Modern databases blur these lines — Postgres's `JSONB` gives you document flexibility inside a relational database; many document stores now support ACID transactions. Pick based on your dominant access pattern, not database dogma.
+</Callout>

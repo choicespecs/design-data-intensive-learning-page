@@ -1,0 +1,51 @@
+---
+title: "Batch Processing"
+part: "derived-data"
+order: 1
+summary: "Turning large, bounded datasets into derived outputs — the origin of MapReduce and the dataflow engines that followed it."
+tags: ["batch", "mapreduce", "dataflow"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import MapReduceDiagram from "../../components/diagrams/MapReduceDiagram.tsx";
+
+Batch processing takes a known, bounded set of input files and produces derived output files — a search index, an analytics report, a recommendation table. The defining property is that the input is finite: the job has a clear "done" state, unlike a stream that never ends.
+
+## MapReduce
+
+The model that made this pattern practical at scale, popularized by Google and then Hadoop:
+
+<Callout variant="definition" title="Map, Shuffle, Reduce">
+**Map**: apply a function to every input record independently, producing key-value pairs — fully parallelizable, no coordination needed between records. **Shuffle**: the framework groups all values by key across the whole cluster, redistributing data over the network. **Reduce**: aggregate all values for each key into a final result (a count, a sum, a joined record).
+</Callout>
+
+<FigurePanel number={10} caption="MapReduce word count pipeline">
+  <MapReduceDiagram client:visible />
+</FigurePanel>
+
+```python
+# Word count: the canonical MapReduce example
+def map(document_id, text):
+    for word in text.split():
+        emit(word, 1)
+
+def reduce(word, counts):
+    emit(word, sum(counts))
+```
+
+The elegance of this model is fault tolerance: because map tasks are pure functions of their input, a failed task can simply be re-run on another machine without coordinating with anything else — the framework handles retries transparently, which is essential when you're running thousands of tasks across thousands of machines and some will inevitably fail.
+
+## Beyond MapReduce: dataflow engines
+
+Plain MapReduce forces every multi-step job through disk between each stage, which is wasteful for jobs with several chained transformations. **Dataflow engines** (Spark, Apache Flink's batch mode, Tez) generalize the model into an arbitrary directed acyclic graph (DAG) of operators, keeping intermediate data in memory where possible and only materializing to disk when necessary — often 10-100x faster for multi-stage pipelines.
+
+<Callout variant="example">
+A typical nightly batch pipeline: join yesterday's raw clickstream logs against a user table, aggregate into per-user session summaries, and write the result to a data warehouse table that the BI team's dashboards query the next morning. Airflow or similar schedulers typically orchestrate when each stage runs and what it depends on.
+</Callout>
+
+<Callout variant="warning" title="Batch jobs assume the join target isn't changing mid-job">
+Joining a huge event log against a "current" reference table (e.g. user profiles) inside a long-running batch job needs care: if the reference table is being updated concurrently, different parts of the job can see different versions of it, producing inconsistent results. Common fix: snapshot the reference table at job start and join against the frozen snapshot for the whole run.
+</Callout>
+
+Batch processing's core limitation is freshness — the output is only ever as current as the last run, whether that's hourly, nightly, or on-demand. When "how current is this?" becomes the whole point, that's the problem stream processing solves.

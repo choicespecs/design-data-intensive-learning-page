@@ -1,0 +1,55 @@
+---
+title: "The Trouble with Distributed Systems"
+part: "distributed-data"
+order: 4
+summary: "Why distributed systems are fundamentally unreliable — clocks drift, networks lie, and processes pause for longer than you think."
+tags: ["distributed-systems", "clocks", "network-faults"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import FencingTokenDiagram from "../../components/diagrams/FencingTokenDiagram.tsx";
+
+Everything else in distributed data systems — replication, partitioning, consensus — is really a set of strategies for coping with three uncomfortable facts about the physical world a distributed system runs on. None of them are edge cases; they're the normal operating conditions of any real network.
+
+## The network is unreliable
+
+A request can be lost, delayed arbitrarily, duplicated, or reordered — and the sender generally has no way to distinguish "the request was lost" from "the response was lost" from "the remote node is just slow." This ambiguity is why **timeouts** are the only practical detection mechanism, and why they're such a blunt instrument: too short, and you falsely declare healthy nodes dead; too long, and failure detection is unacceptably slow.
+
+<Callout variant="warning" title="A timeout can't tell you what actually happened">
+When a request times out, the operation you sent may have: never arrived, arrived but not been processed yet, or been fully processed with the response lost on the way back. Retrying blindly can silently duplicate a "charge this credit card" operation — this is exactly why idempotency keys exist.
+</Callout>
+
+## Clocks can't be trusted
+
+Machines have two kinds of clocks, and conflating them is a classic source of bugs:
+
+<Callout variant="definition" title="Time-of-day vs. monotonic clocks">
+A **time-of-day clock** (`Date.now()`) tells you the wall-clock date, but it's synchronized against NTP servers and can jump — backward or forward — whenever it's corrected. A **monotonic clock** only ever moves forward and is safe for measuring elapsed durations (`performance.now()`), but it's meaningless to compare between two different machines.
+</Callout>
+
+Even with NTP, clocks on different machines drift and can be off by tens or hundreds of milliseconds — enough that "which write happened last?" by comparing timestamps across machines is not a safe operation. This is the actual root cause of many "last write wins" bugs in distributed databases: it's not really about *time*, it's about the clock being an unreliable proxy for ordering.
+
+```python
+# Dangerous: comparing wall-clock timestamps from different nodes
+# to decide which write "happened first" — clock skew makes this
+# silently wrong, sometimes by hundreds of milliseconds.
+if event_a.timestamp > event_b.timestamp:
+    winner = event_a  # not actually guaranteed to be the later event
+```
+
+## Processes pause for longer than you'd expect
+
+A process (and the thread you're relying on to hold a lock, or to keep leadership) can be paused for an unbounded amount of time — a garbage collection pause, the hypervisor live-migrating the VM, the OS swapping to disk, a laptop's lid being closed mid-request. From every other node's point of view, a long GC pause is indistinguishable from a crash.
+
+<Callout variant="example" title="Why this breaks naive leader election">
+A leader can be paused (e.g. a 10-second GC stop-the-world pause) long enough for the rest of the cluster to correctly conclude it's dead and elect a new leader. Then the original leader's pause ends, and it resumes — still believing it's the leader, potentially issuing writes that conflict with the new leader's writes. This exact scenario is why leader-based systems need **fencing tokens**: a monotonically increasing number handed out with each lease, so downstream systems can reject writes from a leader whose token is stale.
+</Callout>
+
+<FigurePanel number={8} caption="A paused leader, with and without fencing tokens">
+  <FencingTokenDiagram client:visible />
+</FigurePanel>
+
+## Why this all matters
+
+Every algorithm in the Consistency & Consensus topic exists specifically to let a system make correct decisions despite these three facts, without ever assuming synchronized clocks, reliable delivery, or bounded pause times. Systems that quietly assume otherwise work fine in testing and then fail unpredictably in production under real network and GC conditions.

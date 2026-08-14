@@ -1,0 +1,55 @@
+---
+title: "Encoding & Schema Evolution"
+part: "foundations"
+order: 4
+summary: "Turning in-memory data structures into bytes — and making sure old and new code can still talk to each other."
+tags: ["serialization", "protobuf", "avro", "compatibility"]
+---
+
+import Callout from "../../components/Callout.astro";
+import FigurePanel from "../../components/FigurePanel.astro";
+import SchemaEvolutionDiagram from "../../components/diagrams/SchemaEvolutionDiagram.tsx";
+
+Programs work with data in memory as rich structures — objects, lists, hash maps. But to store data on disk or send it over the network, it has to be encoded into a self-contained sequence of bytes. That translation step is where a huge, quiet source of production incidents lives: **what happens when the code writing the data and the code reading it disagree about the schema?**
+
+This isn't a hypothetical — it's the normal state of a system during a rolling deployment, where old and new code run side by side for minutes or hours.
+
+<Callout variant="definition" title="Backward vs. forward compatibility">
+**Backward compatibility**: newer code can read data written by older code. **Forward compatibility**: older code can read data written by newer code. You need both, because during a rolling deploy, some servers are running the new version while others still run the old one — and they're reading each other's data the whole time.
+</Callout>
+
+## Textual formats
+
+JSON, XML, and CSV are human-readable and ubiquitous, but they're loose about types: JSON can't distinguish integers from floats reliably across implementations, and doesn't support binary strings without a workaround like Base64. They also carry field names as full strings on every single record — wasteful at scale.
+
+## Binary formats: Protocol Buffers & Avro
+
+Protocol Buffers and Apache Avro both use a schema to encode data compactly — field names are replaced with small integer tags (Protobuf) or omitted from the payload entirely and resolved via the schema (Avro). This makes messages far smaller and faster to parse, but it makes the schema itself a contract you now have to manage explicitly.
+
+```protobuf
+message Order {
+  string id = 1;
+  int32 customer_id = 2;
+  repeated LineItem items = 3;
+  // Added later — safe because it's a new tag with a default
+  optional string promo_code = 4;
+}
+```
+
+The rule that keeps this safe: **never reuse a field number**, and new fields must be optional (or have a default). Old code encountering `promo_code` in a newer message it doesn't understand simply ignores tag 4. New code reading an old message without tag 4 just gets the default. That's forward and backward compatibility, enforced structurally by the format instead of by discipline alone.
+
+<FigurePanel number={4} caption="Old and new code reading the same wire format">
+  <SchemaEvolutionDiagram client:visible />
+</FigurePanel>
+
+<Callout variant="warning" title="The one rule that actually matters">
+If you delete a field, never reuse its tag number later for something else. An old message encoded with that tag still exists somewhere — in a log, a backup, a queue — and new code will misinterpret those old bytes as the new field's type. This single mistake is behind a disproportionate number of "why is this data corrupted" incidents.
+</Callout>
+
+<Callout variant="example">
+Kafka-based systems commonly pair Avro with a **Schema Registry** (e.g. Confluent's): every message references a schema ID instead of embedding the schema, and the registry rejects any schema change that isn't backward/forward compatible before it can ever reach production — turning a runtime failure mode into a build-time or deploy-time check.
+</Callout>
+
+## Why this connects back to evolvability
+
+Schema evolution is really the encoding-layer expression of the "maintainability" idea from the first topic: a system is only as easy to change as its data formats let it be. Rigid, ambiguous encoding turns every schema change into a coordinated, risky migration; a well-designed binary format with clear compatibility rules turns it into "add a field, deploy whenever."

@@ -7,6 +7,8 @@ import pagefind from 'astro-pagefind';
 
 // https://astro.build/config
 export default defineConfig({
+  site: 'https://choicespecs.github.io',
+  base: '/design-data-intensive-learning-page/',
   integrations: [react(), mdx(), pagefind()],
   markdown: {
     shikiConfig: {

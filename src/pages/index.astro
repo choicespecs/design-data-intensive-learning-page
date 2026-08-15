@@ -35,7 +35,7 @@ const grouped = PARTS.map((part) => ({
           </h2>
           <div class="landing__grid">
             {part.topics.map((topic) => (
-              <a class="topic-card" href={`/topics/${topic.id}/`}>
+              <a class="topic-card" href={`${import.meta.env.BASE_URL}topics/${topic.id}/`}>
                 <h3>{topic.data.title}</h3>
                 <p>{topic.data.summary}</p>
               </a>

@@ -3,7 +3,7 @@ import SearchBar from "./SearchBar.astro";
 ---
 
 <header class="header">
-  <a class="header__brand" href="/">Designing Data-Intensive Applications — Field Guide</a>
+  <a class="header__brand" href={import.meta.env.BASE_URL}>Designing Data-Intensive Applications — Field Guide</a>
   <SearchBar />
 </header>
 
